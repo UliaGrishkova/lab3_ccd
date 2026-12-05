@@ -17,9 +17,9 @@ bool hitWall(float x)
     return x + R > WALL_X && x - R < WALL_X + WALL_W;
 }
 
-void stepDiscrete(float& x, float& vx, std::string& result)
+void stepDiscrete(float& x, float& vx, std::string& result, float dt)
 {
-    x += vx * DT;
+    x += vx * dt;
     if (hitWall(x))
     {
         vx = -vx * E;
@@ -69,7 +69,7 @@ int main()
     std::vector<float> trail;
     trail.push_back(x);
     std::string result = "летит";
-    bool ccd = false;
+    int mode = 0;
 
     sf::Clock clock;
     float acc = 0;
@@ -84,7 +84,7 @@ int main()
             if (e.type == sf::Event::KeyPressed)
             {
                 if (e.key.code == sf::Keyboard::C)
-                    ccd = !ccd;
+                    mode = (mode + 1) % 3;
                 if (e.key.code == sf::Keyboard::Space || e.key.code == sf::Keyboard::C)
                 {
                     x = START_X;
@@ -102,11 +102,24 @@ int main()
             acc -= DT;
             if (x > 0 && x < 1000)
             {
-                if (ccd)
+                if (mode == 0)
+                {
+                    stepDiscrete(x, vx, result, DT);
+                    trail.push_back(x);
+                }
+                else if (mode == 1)
+                {
                     stepCCD(x, vx, result);
+                    trail.push_back(x);
+                }
                 else
-                    stepDiscrete(x, vx, result);
-                trail.push_back(x);
+                {
+                    for (int i = 0; i < 4; i++)
+                    {
+                        stepDiscrete(x, vx, result, DT / 4);
+                        trail.push_back(x);
+                    }
+                }
             }
         }
 
@@ -130,12 +143,18 @@ int main()
         ball.setFillColor(sf::Color::Black);
         window.draw(ball);
 
-        std::string mode = ccd ? "CCD" : "Дискретная проверка";
+        std::string name;
+        if (mode == 0)
+            name = "Дискретная проверка, 60 Гц";
+        else if (mode == 1)
+            name = "CCD, 60 Гц";
+        else
+            name = "Дискретная проверка, 240 Гц (4 шага на кадр)";
         sf::Text text;
         text.setFont(font);
         text.setCharacterSize(18);
         text.setPosition(20, 20);
-        text.setString(ru(mode + ", dt = 1/60 с, скорость 2000 px/с\nРезультат: " + result + "\nC - сменить режим, пробел - заново"));
+        text.setString(ru(name + ", скорость 2000 px/с\nРезультат: " + result + "\nC - сменить режим, пробел - заново"));
         window.draw(text);
 
         window.display();
