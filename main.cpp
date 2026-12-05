@@ -4,6 +4,7 @@
 
 const float DT = 1.0f / 60.0f;
 const float SPEED = 2000.0f;
+const float E = 1.0f;
 const float SLOW = 0.1f;
 const float R = 5.0f;
 const float WALL_X = 600.0f;
@@ -14,6 +15,42 @@ const float LANE_Y = 300.0f;
 bool hitWall(float x)
 {
     return x + R > WALL_X && x - R < WALL_X + WALL_W;
+}
+
+void stepDiscrete(float& x, float& vx, std::string& result)
+{
+    x += vx * DT;
+    if (hitWall(x))
+    {
+        vx = -vx * E;
+        x = WALL_X - R;
+        result = "столкновение, отскок";
+    }
+    else if (vx > 0 && x - R > WALL_X + WALL_W && result == "летит")
+    {
+        result = "туннелирование: пролетел сквозь стенку";
+    }
+}
+
+void stepCCD(float& x, float& vx, std::string& result)
+{
+    float t = -1;
+    if (vx > 0)
+        t = (WALL_X - R - x) / vx;
+    else if (vx < 0)
+        t = (WALL_X + WALL_W + R - x) / vx;
+
+    if (t >= 0 && t <= DT)
+    {
+        x += vx * t;
+        vx = -vx * E;
+        x += vx * (DT - t);
+        result = "столкновение через " + std::to_string(t) + " с от начала шага, отскок";
+    }
+    else
+    {
+        x += vx * DT;
+    }
 }
 
 sf::String ru(const std::string& s)
@@ -32,6 +69,7 @@ int main()
     std::vector<float> trail;
     trail.push_back(x);
     std::string result = "летит";
+    bool ccd = false;
 
     sf::Clock clock;
     float acc = 0;
@@ -43,13 +81,18 @@ int main()
         {
             if (e.type == sf::Event::Closed)
                 window.close();
-            if (e.type == sf::Event::KeyPressed && e.key.code == sf::Keyboard::Space)
+            if (e.type == sf::Event::KeyPressed)
             {
-                x = START_X;
-                vx = SPEED;
-                trail.clear();
-                trail.push_back(x);
-                result = "летит";
+                if (e.key.code == sf::Keyboard::C)
+                    ccd = !ccd;
+                if (e.key.code == sf::Keyboard::Space || e.key.code == sf::Keyboard::C)
+                {
+                    x = START_X;
+                    vx = SPEED;
+                    trail.clear();
+                    trail.push_back(x);
+                    result = "летит";
+                }
             }
         }
 
@@ -59,17 +102,10 @@ int main()
             acc -= DT;
             if (x > 0 && x < 1000)
             {
-                x += vx * DT;
-                if (hitWall(x))
-                {
-                    vx = -vx;
-                    x = WALL_X - R;
-                    result = "столкновение, отскок";
-                }
-                else if (vx > 0 && x - R > WALL_X + WALL_W && result == "летит")
-                {
-                    result = "туннелирование: пролетел сквозь стенку";
-                }
+                if (ccd)
+                    stepCCD(x, vx, result);
+                else
+                    stepDiscrete(x, vx, result);
                 trail.push_back(x);
             }
         }
@@ -94,11 +130,12 @@ int main()
         ball.setFillColor(sf::Color::Black);
         window.draw(ball);
 
+        std::string mode = ccd ? "CCD" : "Дискретная проверка";
         sf::Text text;
         text.setFont(font);
         text.setCharacterSize(18);
         text.setPosition(20, 20);
-        text.setString(ru("Дискретная проверка, dt = 1/60 с, скорость 2000 px/с\nРезультат: " + result));
+        text.setString(ru(mode + ", dt = 1/60 с, скорость 2000 px/с\nРезультат: " + result + "\nC - сменить режим, пробел - заново"));
         window.draw(text);
 
         window.display();
