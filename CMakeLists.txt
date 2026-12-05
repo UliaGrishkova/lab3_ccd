@@ -13,3 +13,6 @@ target_link_libraries(lab3_ccd sfml-graphics sfml-window sfml-system)
 if(MSVC)
     target_compile_options(lab3_ccd PRIVATE /utf-8)
 endif()
+
+
+
