@@ -9,9 +9,14 @@ const float E = 0.8f;
 const int NORMAL_COUNT = 40;
 const int STATIC_COUNT = 6;
 const float STATIC_R = 24.0f;
+const int FAST_COUNT = 5;
+const float FAST_SPEED = 2000.0f;
+const float FAST_R = 5.0f;
+const float WALL_X = 880.0f;
+const float WALL_W = 10.0f;
 const float LEFT = 50.0f;
 const float RIGHT = 950.0f;
-const float TOP = 80.0f;
+const float TOP = 90.0f;
 const float BOTTOM = 570.0f;
 
 struct Ball
@@ -32,9 +37,9 @@ void moveBall(Ball& b, float dt)
         b.x = LEFT + b.r;
         b.vx = -b.vx * E;
     }
-    if (b.x + b.r > RIGHT)
+    if (b.x + b.r > WALL_X)
     {
-        b.x = RIGHT - b.r;
+        b.x = WALL_X - b.r;
         b.vx = -b.vx * E;
     }
     if (b.y + b.r > BOTTOM)
@@ -113,6 +118,45 @@ std::vector<Ball> makeStatic()
     return st;
 }
 
+struct Stats
+{
+    int launches = 0;
+    int hits = 0;
+    int tunnels = 0;
+};
+
+void launchFast(Ball& f, int i, Stats& st)
+{
+    f.r = FAST_R;
+    f.x = 70.0f + (st.launches * 7) % 33;
+    f.y = 110.0f + i * 40.0f;
+    f.vx = FAST_SPEED;
+    f.vy = 0;
+    st.launches++;
+}
+
+void moveFast(Ball& f, int i, float dt, Stats& st)
+{
+    float oldX = f.x;
+    f.x += f.vx * dt;
+
+    if (f.x + f.r > WALL_X && f.x - f.r < WALL_X + WALL_W)
+    {
+        f.x = WALL_X - f.r;
+        f.vx = -f.vx;
+        st.hits++;
+    }
+    else if (oldX < WALL_X && f.x > WALL_X + WALL_W)
+    {
+        st.tunnels++;
+        launchFast(f, i, st);
+    }
+    else if (f.x - f.r < LEFT)
+    {
+        launchFast(f, i, st);
+    }
+}
+
 std::vector<Ball> makeBalls()
 {
     std::vector<Ball> balls;
@@ -142,6 +186,11 @@ int main()
 
     std::vector<Ball> balls = makeBalls();
     std::vector<Ball> statics = makeStatic();
+    std::vector<Ball> fast(FAST_COUNT);
+    Stats st;
+    int sub = 4;
+    for (int i = 0; i < FAST_COUNT; i++)
+        launchFast(fast[i], i, st);
 
     sf::Clock clock;
     float acc = 0;
@@ -153,8 +202,18 @@ int main()
         {
             if (e.type == sf::Event::Closed)
                 window.close();
-            if (e.type == sf::Event::KeyPressed && e.key.code == sf::Keyboard::Space)
-                balls = makeBalls();
+            if (e.type == sf::Event::KeyPressed)
+            {
+                if (e.key.code == sf::Keyboard::F)
+                    sub = (sub == 4) ? 1 : 4;
+                if (e.key.code == sf::Keyboard::Space || e.key.code == sf::Keyboard::F)
+                {
+                    balls = makeBalls();
+                    st = Stats();
+                    for (int i = 0; i < FAST_COUNT; i++)
+                        launchFast(fast[i], i, st);
+                }
+            }
         }
 
         acc += clock.restart().asSeconds();
@@ -171,6 +230,10 @@ int main()
             for (auto& b : balls)
                 for (auto& s : statics)
                     collideStatic(b, s);
+
+            for (int k = 0; k < sub; k++)
+                for (int i = 0; i < FAST_COUNT; i++)
+                    moveFast(fast[i], i, DT / sub, st);
         }
 
         window.clear(sf::Color(200, 20, 40));
@@ -181,6 +244,11 @@ int main()
         box.setOutlineColor(sf::Color::Black);
         box.setOutlineThickness(3);
         window.draw(box);
+
+        sf::RectangleShape wall(sf::Vector2f(WALL_W, BOTTOM - TOP));
+        wall.setPosition(WALL_X, TOP);
+        wall.setFillColor(sf::Color(100, 0, 0));
+        window.draw(wall);
 
         for (auto& s : statics)
         {
@@ -198,11 +266,25 @@ int main()
             window.draw(c);
         }
 
+        for (auto& f : fast)
+        {
+            sf::CircleShape c(f.r);
+            c.setPosition(f.x - f.r, f.y - f.r);
+            c.setFillColor(sf::Color::Yellow);
+            window.draw(c);
+        }
+
         sf::Text text;
         text.setFont(font);
         text.setCharacterSize(18);
         text.setPosition(20, 20);
-        text.setString(ru("Обычные тела: " + std::to_string(balls.size()) + ", физика 60 Гц. Пробел - заново"));
+        text.setString(ru("Неподвижные: " + std::to_string(statics.size() + 1) +
+            ", обычные: " + std::to_string(balls.size()) + " (60 Гц)" +
+            ", быстрые: " + std::to_string(FAST_COUNT) + " (" + std::to_string(60 * sub) + " Гц)\n" +
+            "Запусков снарядов: " + std::to_string(st.launches) +
+            ", попаданий в стенку: " + std::to_string(st.hits) +
+            ", туннелирований: " + std::to_string(st.tunnels) + "\n" +
+            "F - 60/240 Гц для быстрых, пробел - заново"));
         window.draw(text);
 
         window.display();
