@@ -1,4 +1,5 @@
 ﻿#include <SFML/Graphics.hpp>
+#include <cmath>
 #include <string>
 #include <vector>
 
@@ -39,6 +40,37 @@ void moveBall(Ball& b, float dt)
         b.y = BOTTOM - b.r;
         b.vy = -b.vy * E;
     }
+}
+
+void collide(Ball& a, Ball& b)
+{
+    float dx = b.x - a.x;
+    float dy = b.y - a.y;
+    float dist = std::sqrt(dx * dx + dy * dy);
+    float minDist = a.r + b.r;
+    if (dist >= minDist || dist == 0)
+        return;
+
+    float nx = dx / dist;
+    float ny = dy / dist;
+    float ma = a.r * a.r;
+    float mb = b.r * b.r;
+
+    float overlap = minDist - dist;
+    a.x -= nx * overlap * mb / (ma + mb);
+    a.y -= ny * overlap * mb / (ma + mb);
+    b.x += nx * overlap * ma / (ma + mb);
+    b.y += ny * overlap * ma / (ma + mb);
+
+    float vn = (b.vx - a.vx) * nx + (b.vy - a.vy) * ny;
+    if (vn > 0)
+        return;
+
+    float j = -(1 + E) * vn / (1 / ma + 1 / mb);
+    a.vx -= j * nx / ma;
+    a.vy -= j * ny / ma;
+    b.vx += j * nx / mb;
+    b.vy += j * ny / mb;
 }
 
 std::vector<Ball> makeBalls()
@@ -92,6 +124,9 @@ int main()
             acc -= DT;
             for (auto& b : balls)
                 moveBall(b, DT);
+            for (int i = 0; i < (int)balls.size(); i++)
+                for (int k = i + 1; k < (int)balls.size(); k++)
+                    collide(balls[i], balls[k]);
         }
 
         window.clear(sf::Color(200, 20, 40));
