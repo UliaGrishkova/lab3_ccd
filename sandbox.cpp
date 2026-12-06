@@ -7,6 +7,8 @@ const float DT = 1.0f / 60.0f;
 const float G = 800.0f;
 const float E = 0.8f;
 const int NORMAL_COUNT = 40;
+const int STATIC_COUNT = 6;
+const float STATIC_R = 24.0f;
 const float LEFT = 50.0f;
 const float RIGHT = 950.0f;
 const float TOP = 80.0f;
@@ -73,6 +75,44 @@ void collide(Ball& a, Ball& b)
     b.vy += j * ny / mb;
 }
 
+void collideStatic(Ball& b, const Ball& s)
+{
+    float dx = b.x - s.x;
+    float dy = b.y - s.y;
+    float dist = std::sqrt(dx * dx + dy * dy);
+    float minDist = b.r + s.r;
+    if (dist >= minDist || dist == 0)
+        return;
+
+    float nx = dx / dist;
+    float ny = dy / dist;
+    b.x += nx * (minDist - dist);
+    b.y += ny * (minDist - dist);
+
+    float vn = b.vx * nx + b.vy * ny;
+    if (vn < 0)
+    {
+        b.vx -= (1 + E) * vn * nx;
+        b.vy -= (1 + E) * vn * ny;
+    }
+}
+
+std::vector<Ball> makeStatic()
+{
+    std::vector<Ball> st;
+    for (int i = 0; i < STATIC_COUNT; i++)
+    {
+        Ball s;
+        s.r = STATIC_R;
+        s.x = 150.0f + i * 140.0f;
+        s.y = 420.0f;
+        s.vx = 0;
+        s.vy = 0;
+        st.push_back(s);
+    }
+    return st;
+}
+
 std::vector<Ball> makeBalls()
 {
     std::vector<Ball> balls;
@@ -101,6 +141,7 @@ int main()
     font.loadFromFile("C:/Windows/Fonts/arial.ttf");
 
     std::vector<Ball> balls = makeBalls();
+    std::vector<Ball> statics = makeStatic();
 
     sf::Clock clock;
     float acc = 0;
@@ -127,6 +168,9 @@ int main()
             for (int i = 0; i < (int)balls.size(); i++)
                 for (int k = i + 1; k < (int)balls.size(); k++)
                     collide(balls[i], balls[k]);
+            for (auto& b : balls)
+                for (auto& s : statics)
+                    collideStatic(b, s);
         }
 
         window.clear(sf::Color(200, 20, 40));
@@ -137,6 +181,14 @@ int main()
         box.setOutlineColor(sf::Color::Black);
         box.setOutlineThickness(3);
         window.draw(box);
+
+        for (auto& s : statics)
+        {
+            sf::CircleShape c(s.r);
+            c.setPosition(s.x - s.r, s.y - s.r);
+            c.setFillColor(sf::Color(100, 0, 0));
+            window.draw(c);
+        }
 
         for (auto& b : balls)
         {
