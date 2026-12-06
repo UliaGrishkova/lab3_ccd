@@ -29,7 +29,6 @@ struct Ball
 
 void moveBall(Ball& b, float dt)
 {
-    b.vy += G * dt;
     b.x += b.vx * dt;
     b.y += b.vy * dt;
 
@@ -124,22 +123,32 @@ struct Stats
     int launches = 0;
     int hits = 0;
     int tunnels = 0;
+    int fastSlow = 0;
 };
+
+const float LANES[FAST_COUNT] = { 130.0f, 190.0f, 250.0f, 520.0f, 550.0f };
 
 void launchFast(Ball& f, int i, Stats& st)
 {
     f.r = FAST_R;
     f.x = 70.0f + (st.launches * 7) % 33;
-    f.y = 110.0f + i * 40.0f;
+    f.y = LANES[i];
     f.vx = FAST_SPEED;
     f.vy = 0;
     st.launches++;
+}
+
+bool lostFast(const Ball& f)
+{
+    float speed = std::sqrt(f.vx * f.vx + f.vy * f.vy);
+    return f.x - f.r < LEFT || f.y < TOP || f.y > BOTTOM || speed < 300.0f;
 }
 
 void moveFast(Ball& f, int i, float dt, Stats& st)
 {
     float oldX = f.x;
     f.x += f.vx * dt;
+    f.y += f.vy * dt;
 
     if (f.x + f.r > WALL_X && f.x - f.r < WALL_X + WALL_W)
     {
@@ -152,7 +161,7 @@ void moveFast(Ball& f, int i, float dt, Stats& st)
         st.tunnels++;
         launchFast(f, i, st);
     }
-    else if (f.x - f.r < LEFT)
+    else if (lostFast(f))
     {
         launchFast(f, i, st);
     }
@@ -174,9 +183,10 @@ void moveFastCCD(Ball& f, int i, float dt, Stats& st)
     else
     {
         f.x += f.vx * dt;
-        if (f.x - f.r < LEFT)
+        if (lostFast(f))
             launchFast(f, i, st);
     }
+    f.y += f.vy * dt;
 }
 
 std::vector<Ball> makeBalls()
@@ -214,8 +224,46 @@ World makeWorld()
     return w;
 }
 
+void collideFastSlow(Ball& f, Ball& b, float t, Stats& st)
+{
+    Ball p = b;
+    p.x = b.x + b.vx * t;
+    p.y = b.y + b.vy * t;
+
+    float oldVx = f.vx;
+    float oldVy = f.vy;
+    collide(f, p);
+    if (f.vx != oldVx || f.vy != oldVy)
+        st.fastSlow++;
+
+    b.vx = p.vx;
+    b.vy = p.vy;
+    b.x = p.x - p.vx * t;
+    b.y = p.y - p.vy * t;
+}
+
 int stepWorld(World& w, int mode)
 {
+    for (auto& b : w.balls)
+        b.vy += G * DT;
+
+    int sub = (mode == 1) ? 4 : 1;
+    float dtFast = DT / sub;
+    for (int k = 1; k <= sub; k++)
+    {
+        float t = k * dtFast;
+        for (int i = 0; i < FAST_COUNT; i++)
+        {
+            if (mode == 2)
+                moveFastCCD(w.fast[i], i, dtFast, w.st);
+            else
+                moveFast(w.fast[i], i, dtFast, w.st);
+
+            for (auto& b : w.balls)
+                collideFastSlow(w.fast[i], b, t, w.st);
+        }
+    }
+
     for (auto& b : w.balls)
         moveBall(b, DT);
     for (int i = 0; i < (int)w.balls.size(); i++)
@@ -225,17 +273,6 @@ int stepWorld(World& w, int mode)
         for (auto& s : w.statics)
             collideStatic(b, s);
 
-    int sub = (mode == 1) ? 4 : 1;
-    for (int k = 0; k < sub; k++)
-    {
-        for (int i = 0; i < FAST_COUNT; i++)
-        {
-            if (mode == 2)
-                moveFastCCD(w.fast[i], i, DT / sub, w.st);
-            else
-                moveFast(w.fast[i], i, DT / sub, w.st);
-        }
-    }
     return sub;
 }
 
@@ -265,7 +302,8 @@ std::string runTest(int mode)
 
     std::string same = (checksum(a) == checksum(b)) ? "совпадает" : "НЕ совпадает";
     return std::to_string(ms) + " мс на шаг, туннелирований " + std::to_string(a.st.tunnels) +
-        " из " + std::to_string(a.st.launches) + ", повтор " + same;
+        ", попаданий в стенку " + std::to_string(a.st.hits) +
+        ", ударов быстрый-обычный " + std::to_string(a.st.fastSlow) + ", повтор " + same;
 }
 
 std::string modeName(int mode)
@@ -385,7 +423,8 @@ int main()
             ", быстрые: " + std::to_string(FAST_COUNT) + " (" + modeName(mode) + ")\n" +
             "Запусков: " + std::to_string(w.st.launches) +
             ", попаданий: " + std::to_string(w.st.hits) +
-            ", туннелирований: " + std::to_string(w.st.tunnels) + "\n" +
+            ", туннелирований: " + std::to_string(w.st.tunnels) +
+            ", ударов быстрый-обычный: " + std::to_string(w.st.fastSlow) + "\n" +
             "Физика: " + std::to_string(physMs) + " мс/кадр, шагов быстрых за кадр: " + std::to_string(fastSteps) +
             ", средняя скорость шаров " + std::to_string((int)rms) + " px/с\n" +
             "F - режим быстрых, T - тест, пробел - заново"));
