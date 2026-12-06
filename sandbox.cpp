@@ -1,4 +1,5 @@
 ﻿#include <SFML/Graphics.hpp>
+#include <chrono>
 #include <cmath>
 #include <string>
 #include <vector>
@@ -16,7 +17,7 @@ const float WALL_X = 880.0f;
 const float WALL_W = 10.0f;
 const float LEFT = 50.0f;
 const float RIGHT = 950.0f;
-const float TOP = 90.0f;
+const float TOP = 95.0f;
 const float BOTTOM = 570.0f;
 
 struct Ball
@@ -157,6 +158,27 @@ void moveFast(Ball& f, int i, float dt, Stats& st)
     }
 }
 
+void moveFastCCD(Ball& f, int i, float dt, Stats& st)
+{
+    float t = -1;
+    if (f.vx > 0)
+        t = (WALL_X - f.r - f.x) / f.vx;
+
+    if (t >= 0 && t <= dt)
+    {
+        f.x += f.vx * t;
+        f.vx = -f.vx;
+        f.x += f.vx * (dt - t);
+        st.hits++;
+    }
+    else
+    {
+        f.x += f.vx * dt;
+        if (f.x - f.r < LEFT)
+            launchFast(f, i, st);
+    }
+}
+
 std::vector<Ball> makeBalls()
 {
     std::vector<Ball> balls;
@@ -173,6 +195,88 @@ std::vector<Ball> makeBalls()
     return balls;
 }
 
+struct World
+{
+    std::vector<Ball> balls;
+    std::vector<Ball> statics;
+    std::vector<Ball> fast;
+    Stats st;
+};
+
+World makeWorld()
+{
+    World w;
+    w.balls = makeBalls();
+    w.statics = makeStatic();
+    w.fast.resize(FAST_COUNT);
+    for (int i = 0; i < FAST_COUNT; i++)
+        launchFast(w.fast[i], i, w.st);
+    return w;
+}
+
+int stepWorld(World& w, int mode)
+{
+    for (auto& b : w.balls)
+        moveBall(b, DT);
+    for (int i = 0; i < (int)w.balls.size(); i++)
+        for (int k = i + 1; k < (int)w.balls.size(); k++)
+            collide(w.balls[i], w.balls[k]);
+    for (auto& b : w.balls)
+        for (auto& s : w.statics)
+            collideStatic(b, s);
+
+    int sub = (mode == 1) ? 4 : 1;
+    for (int k = 0; k < sub; k++)
+    {
+        for (int i = 0; i < FAST_COUNT; i++)
+        {
+            if (mode == 2)
+                moveFastCCD(w.fast[i], i, DT / sub, w.st);
+            else
+                moveFast(w.fast[i], i, DT / sub, w.st);
+        }
+    }
+    return sub;
+}
+
+double checksum(const World& w)
+{
+    double sum = 0;
+    for (auto& b : w.balls)
+        sum += b.x * 1.0 + b.y * 2.0;
+    for (auto& f : w.fast)
+        sum += f.x * 3.0;
+    return sum;
+}
+
+std::string runTest(int mode)
+{
+    const int STEPS = 600;
+    World a = makeWorld();
+    auto t0 = std::chrono::high_resolution_clock::now();
+    for (int s = 0; s < STEPS; s++)
+        stepWorld(a, mode);
+    auto t1 = std::chrono::high_resolution_clock::now();
+    double ms = std::chrono::duration<double, std::milli>(t1 - t0).count() / STEPS;
+
+    World b = makeWorld();
+    for (int s = 0; s < STEPS; s++)
+        stepWorld(b, mode);
+
+    std::string same = (checksum(a) == checksum(b)) ? "совпадает" : "НЕ совпадает";
+    return std::to_string(ms) + " мс на шаг, туннелирований " + std::to_string(a.st.tunnels) +
+        " из " + std::to_string(a.st.launches) + ", повтор " + same;
+}
+
+std::string modeName(int mode)
+{
+    if (mode == 0)
+        return "60 Гц";
+    if (mode == 1)
+        return "240 Гц";
+    return "CCD 60 Гц";
+}
+
 sf::String ru(const std::string& s)
 {
     return sf::String::fromUtf8(s.begin(), s.end());
@@ -184,16 +288,14 @@ int main()
     sf::Font font;
     font.loadFromFile("C:/Windows/Fonts/arial.ttf");
 
-    std::vector<Ball> balls = makeBalls();
-    std::vector<Ball> statics = makeStatic();
-    std::vector<Ball> fast(FAST_COUNT);
-    Stats st;
-    int sub = 4;
-    for (int i = 0; i < FAST_COUNT; i++)
-        launchFast(fast[i], i, st);
+    World w = makeWorld();
+    int mode = 1;
+    std::string testText;
 
     sf::Clock clock;
     float acc = 0;
+    double physMs = 0;
+    int fastSteps = 0;
 
     while (window.isOpen())
     {
@@ -205,13 +307,14 @@ int main()
             if (e.type == sf::Event::KeyPressed)
             {
                 if (e.key.code == sf::Keyboard::F)
-                    sub = (sub == 4) ? 1 : 4;
+                    mode = (mode + 1) % 3;
                 if (e.key.code == sf::Keyboard::Space || e.key.code == sf::Keyboard::F)
+                    w = makeWorld();
+                if (e.key.code == sf::Keyboard::T)
                 {
-                    balls = makeBalls();
-                    st = Stats();
-                    for (int i = 0; i < FAST_COUNT; i++)
-                        launchFast(fast[i], i, st);
+                    testText = "Тест 600 шагов (10 с):\n";
+                    for (int m = 0; m < 3; m++)
+                        testText += modeName(m) + ": " + runTest(m) + "\n";
                 }
             }
         }
@@ -219,22 +322,21 @@ int main()
         acc += clock.restart().asSeconds();
         if (acc > 0.25f)
             acc = 0.25f;
+
+        auto t0 = std::chrono::high_resolution_clock::now();
+        fastSteps = 0;
         while (acc >= DT)
         {
             acc -= DT;
-            for (auto& b : balls)
-                moveBall(b, DT);
-            for (int i = 0; i < (int)balls.size(); i++)
-                for (int k = i + 1; k < (int)balls.size(); k++)
-                    collide(balls[i], balls[k]);
-            for (auto& b : balls)
-                for (auto& s : statics)
-                    collideStatic(b, s);
-
-            for (int k = 0; k < sub; k++)
-                for (int i = 0; i < FAST_COUNT; i++)
-                    moveFast(fast[i], i, DT / sub, st);
+            fastSteps += stepWorld(w, mode);
         }
+        auto t1 = std::chrono::high_resolution_clock::now();
+        physMs = std::chrono::duration<double, std::milli>(t1 - t0).count();
+
+        double v2 = 0;
+        for (auto& b : w.balls)
+            v2 += b.vx * b.vx + b.vy * b.vy;
+        double rms = std::sqrt(v2 / w.balls.size());
 
         window.clear(sf::Color(200, 20, 40));
 
@@ -250,7 +352,7 @@ int main()
         wall.setFillColor(sf::Color(100, 0, 0));
         window.draw(wall);
 
-        for (auto& s : statics)
+        for (auto& s : w.statics)
         {
             sf::CircleShape c(s.r);
             c.setPosition(s.x - s.r, s.y - s.r);
@@ -258,7 +360,7 @@ int main()
             window.draw(c);
         }
 
-        for (auto& b : balls)
+        for (auto& b : w.balls)
         {
             sf::CircleShape c(b.r);
             c.setPosition(b.x - b.r, b.y - b.r);
@@ -266,7 +368,7 @@ int main()
             window.draw(c);
         }
 
-        for (auto& f : fast)
+        for (auto& f : w.fast)
         {
             sf::CircleShape c(f.r);
             c.setPosition(f.x - f.r, f.y - f.r);
@@ -276,16 +378,25 @@ int main()
 
         sf::Text text;
         text.setFont(font);
-        text.setCharacterSize(18);
-        text.setPosition(20, 20);
-        text.setString(ru("Неподвижные: " + std::to_string(statics.size() + 1) +
-            ", обычные: " + std::to_string(balls.size()) + " (60 Гц)" +
-            ", быстрые: " + std::to_string(FAST_COUNT) + " (" + std::to_string(60 * sub) + " Гц)\n" +
-            "Запусков снарядов: " + std::to_string(st.launches) +
-            ", попаданий в стенку: " + std::to_string(st.hits) +
-            ", туннелирований: " + std::to_string(st.tunnels) + "\n" +
-            "F - 60/240 Гц для быстрых, пробел - заново"));
+        text.setCharacterSize(16);
+        text.setPosition(20, 8);
+        text.setString(ru("Неподвижные: " + std::to_string(w.statics.size() + 1) +
+            ", обычные: " + std::to_string(w.balls.size()) + " (60 Гц)" +
+            ", быстрые: " + std::to_string(FAST_COUNT) + " (" + modeName(mode) + ")\n" +
+            "Запусков: " + std::to_string(w.st.launches) +
+            ", попаданий: " + std::to_string(w.st.hits) +
+            ", туннелирований: " + std::to_string(w.st.tunnels) + "\n" +
+            "Физика: " + std::to_string(physMs) + " мс/кадр, шагов быстрых за кадр: " + std::to_string(fastSteps) +
+            ", средняя скорость шаров " + std::to_string((int)rms) + " px/с\n" +
+            "F - режим быстрых, T - тест, пробел - заново"));
         window.draw(text);
+
+        sf::Text test;
+        test.setFont(font);
+        test.setCharacterSize(16);
+        test.setPosition(70, 110);
+        test.setString(ru(testText));
+        window.draw(test);
 
         window.display();
     }
