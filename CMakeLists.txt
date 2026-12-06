@@ -14,5 +14,8 @@ if(MSVC)
     target_compile_options(lab3_ccd PRIVATE /utf-8)
 endif()
 
-
-
+add_executable(lab3_sandbox sandbox.cpp)
+target_link_libraries(lab3_sandbox sfml-graphics sfml-window sfml-system)
+if(MSVC)
+    target_compile_options(lab3_sandbox PRIVATE /utf-8)
+endif()
